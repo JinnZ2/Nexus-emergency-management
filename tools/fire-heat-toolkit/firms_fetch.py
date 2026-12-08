@@ -105,8 +105,8 @@ def parse(text):
     for row in csv.DictReader(io.StringIO(text.lstrip())):
         row = {(k or "").strip().lower(): (v or "").strip() for k, v in row.items()}
         lat, lon = _num(row.get("latitude")), _num(row.get("longitude"))
-        if lat is None or lon is None:
-            continue
+        if lat is None or lon is None or abs(lat) > 90 or abs(lon) > 180:
+            continue        # blank or out-of-range position dropped, never read as 0 (gods-eye-view 8b68ff8)
         pts.append({
             "lat": lat, "lon": lon,
             "frp": _num(row.get("frp")),                                   # MW; None stays None, never 0
