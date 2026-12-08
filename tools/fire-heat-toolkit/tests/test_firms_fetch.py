@@ -104,6 +104,20 @@ class Readout(unittest.TestCase):
         self.assertEqual(r["sources_failed"], ["B"])
 
 
+class KimiWoX35(unittest.TestCase):
+    """A good header over unreadable rows, and rows whose times do not parse, are NO_DATA (JinnZ2 WO-X35 Kimi)."""
+    def test_junk_row_under_header_is_no_data(self):
+        self.assertIsNone(ff.parse(HEAD + "Invalid MAP_KEY\n"))
+
+    def test_all_unclocked_is_no_data_some_unclocked_counted(self):
+        bad = HEAD + row(46.5, -87.5, "2026-06-02", "12:30") + row(46.51, -87.49, "06/02/2026", "900")
+        r = ff.readout("M", ff.REGIONS["MARQUETTE"], ff.parse(bad), [{"source": "X", "ok": True}], NOW, NOW, 24)
+        self.assertEqual((r["state"], r["reason"]), ("NO_DATA", "UNPARSEABLE_TIMES"))
+        mixed = bad + row(46.5, -87.5, "2026-06-02", "45")
+        r = ff.readout("M", ff.REGIONS["MARQUETTE"], ff.parse(mixed), [{"source": "X", "ok": True}], NOW, NOW, 24)
+        self.assertEqual((r["state"], r["rows_unclocked"]), ("DETECTIONS", 2))
+
+
 class Network(unittest.TestCase):
     def setUp(self):
         self.tmp = tempfile.TemporaryDirectory()
