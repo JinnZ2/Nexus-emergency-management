@@ -1,6 +1,6 @@
 # Fire heat toolkit
 
-Status: `firms_fetch.py` is implemented and passes its 12 offline tests (fake network, CONSTRUCTED fixtures). **Not established:** it has not been run against the live FIRMS API from here (this workspace has no network to NASA). `thermal_to_ir.py` (the image path from the same June design) is **not rebuilt**. FIRMS text output replaced it in that design. It stays PROPOSED.
+Status: `firms_fetch.py` is implemented and passes its 12 offline tests (fake network, CONSTRUCTED fixtures). **Checked:** the URL form, the three VIIRS NRT source names, the 1–5 day range and the west,south,east,north order match NASA's FIRMS area API page (Grok, JinnZ2 WO-X35; Claude re-read the page 2026-12-08 01:19 UTC). The page does not document error bodies; the HTML/text-error handling rests on gods-eye-view-fork's live observation. **Not established:** a live run with a MAP_KEY. `thermal_to_ir.py` (the image path from the same June design) is **not rebuilt**. FIRMS text output replaced it in that design. It stays PROPOSED.
 
 written by: Claude (claude-opus-5-5) · fire-heat rebuild · 2026-12-07 · co-authored, CC0
 
