@@ -17,7 +17,8 @@ learned running FIRMS live (src/data/firmsCsv.js, vite.config.js firmsProxy, 89c
 FAIL CLOSED (Nexus critical rule 6). These states are kept apart and never collapse into each other:
   DETECTIONS                 sources answered; heat detections in the window
   NO_DETECTIONS_IN_WINDOW    sources answered; zero detections. NOT a finding of no fire (see SCOPE)
-  NO_DATA                    reason: NO_KEY / UPSTREAM_ERROR / NO_CACHE / CACHE_EXPIRED / NOT_CSV
+  NO_DATA                    reason: NO_KEY / UPSTREAM_ERROR / NO_CACHE / CACHE_EXPIRED / NOT_CSV / UNPARSEABLE_TIMES
+                             (a good header over unreadable rows is NOT_CSV; Kimi JinnZ2 WO-X35 D-a, D-b, D-c)
 A partial answer (some sources failed) carries sources_failed; it never reads as complete.
 
 SCOPE (printed with every readout): satellite point detections, not perimeters. Each satellite passes about
@@ -97,15 +98,28 @@ def _num(v):
     return x if math.isfinite(x) else None
 
 
+class Points(list):
+    """Parsed points plus how many data rows were dropped (Kimi WO-X35 D-a)."""
+    rows_total = 0
+    rows_dropped = 0
+
+
 def parse(text):
-    """CSV -> list of points, or None when the body is not FIRMS CSV (an upstream error, not zero fires)."""
+    """CSV -> Points, or None when the body is not FIRMS CSV (an upstream error, not zero fires). A body whose header
+    is right but whose every data row is unreadable ("Invalid MAP_KEY" under a good header) is also None."""
     if not is_likely_csv(text):
         return None
-    pts = []
+    pts = Points()
     for row in csv.DictReader(io.StringIO(text.lstrip())):
-        row = {(k or "").strip().lower(): (v or "").strip() for k, v in row.items()}
+        if not any((v or "").strip() for v in row.values() if isinstance(v, str)):
+            continue
+        if any((v or "").strip().lower().startswith("written by:") for v in row.values() if isinstance(v, str)):
+            continue        # a signature line kept in a test fixture is not a data row
+        pts.rows_total += 1
+        row = {(k or "").strip().lower(): (v or "").strip() for k, v in row.items() if isinstance(v, str)}
         lat, lon = _num(row.get("latitude")), _num(row.get("longitude"))
         if lat is None or lon is None or abs(lat) > 90 or abs(lon) > 180:
+            pts.rows_dropped += 1
             continue        # blank or out-of-range position dropped, never read as 0 (gods-eye-view 8b68ff8)
         pts.append({
             "lat": lat, "lon": lon,
@@ -117,6 +131,8 @@ def parse(text):
             "daynight": row.get("daynight", ""),
             "satellite": row.get("satellite", ""),
         })
+    if pts.rows_total and not pts:
+        return None         # rows present, none readable: an upstream failure, not zero fires
     return pts
 
 
@@ -185,11 +201,17 @@ def _max(vals):
 
 
 def readout(name, bbox, pts, sources, fetched_at, now, hours, radius_km=3.0):
+    boxed = in_bbox(pts, bbox)
+    unclocked = sum(1 for p in boxed if p["t"] is None)
+    if boxed and unclocked == len(boxed):
+        # every detection in the box has a time that does not parse: unknown, not "no detections" (Kimi WO-X35 D-c)
+        return no_data(name, "UNPARSEABLE_TIMES", f"{unclocked} rows in the box, none with a readable acq_date/acq_time")
     win = in_bbox(in_window(pts, now, hours), bbox)
     failed = [s["source"] for s in sources if not s["ok"]]
     base = {"region": name, "bbox": list(bbox), "window_hours": hours,
             "fetched_at": _iso(fetched_at), "data_age_hours": round((now - fetched_at) / HOUR, 1),
             "sources_ok": [s["source"] for s in sources if s["ok"]], "sources_failed": failed,
+            "rows_unclocked": unclocked, "rows_dropped": getattr(pts, "rows_dropped", 0),
             "scope": SCOPE}
     if not win:
         return {"state": "NO_DETECTIONS_IN_WINDOW", **base, "fire_count": 0}
@@ -244,7 +266,7 @@ def fetch_all(key, bbox, days, opener=urllib.request.urlopen):
         try:
             got = parse(fetch_source(key, s, bbox, days, opener))
             if got is None:
-                sources.append({"source": s, "ok": False, "why": "NOT_CSV"})
+                sources.append({"source": s, "ok": False, "why": "NOT_CSV_OR_UNREADABLE_ROWS"})
                 continue
             pts.extend(got)
             sources.append({"source": s, "ok": True, "count": len(got)})
@@ -309,7 +331,7 @@ def run_csv(path, name, bbox, days, now=None):
         text = fh.read()
     pts = parse(text)
     if pts is None:
-        return no_data(name, "NOT_CSV", "body is not FIRMS CSV (an error page?)")
+        return no_data(name, "NOT_CSV", "body is not FIRMS CSV, or every data row is unreadable (an error page?)")
     now = time.time() if now is None else now
     src = [{"source": os.path.basename(path), "ok": True, "count": len(pts)}]
     return readout(name, bbox, pts, src, now, now, window_hours(days))
