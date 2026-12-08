@@ -64,6 +64,12 @@ class Parse(unittest.TestCase):
                          datetime(2026, 6, 2, 0, 45, tzinfo=timezone.utc).timestamp())
         self.assertIsNone(ff.acq_epoch("2026-06-02", "2460x"))
 
+    def test_out_of_range_or_blank_position_dropped(self):
+        pts = ff.parse(HEAD + row(95.0, -87.5, "2026-06-02", "45") + row(46.5, -190.0, "2026-06-02", "45")
+                       + row("", -87.5, "2026-06-02", "45") + row(46.5, -87.5, "2026-02-30", "45"))
+        self.assertEqual(len(pts), 1)
+        self.assertIsNone(pts[0]["t"])          # 30 February: kept as a point, never on the clock
+
     def test_missing_frp_is_none_not_zero(self):
         pts = ff.parse(CSV)
         self.assertIsNone(pts[2]["frp"])
